@@ -3,8 +3,9 @@
 A macOS port of [Columns++ for Notepad++](https://github.com/Coises/ColumnsPlusPlus)
 by Randall Joseph Fellmy (Coises), built for the macOS port of Notepad++
 (Nextpad++). Columns++ provides features for working with text and data arranged
-in columns: **elastic tabstops**, column alignment, sorting, numeric calculation
-and separated-values conversion.
+in columns: **elastic tabstops**, column alignment, sorting, search/replace within
+a region, per-row **Calculate** expressions, **Timestamps** conversion, numeric
+add/average and separated-values conversion.
 
 Original Windows plugin © 2023–2026 Randall Joseph Fellmy, released under the GNU
 GPL v3 (or, at your option, any later version). This port preserves that license
@@ -20,8 +21,12 @@ API (the current Scintilla view is resolved with `NPPM_GETCURRENTSCINTILLA`).
 |---|---|
 | **Elastic tabstops** (toggle) | ✅ full port of the analyze→layout-tree→`SCI_ADDTABSTOP`/`SCI_CLEARTABSTOPS` engine |
 | **Profile…** | ✅ profile editor + disable-thresholds (load a saved profile, edit fields, apply) |
+| **Search…** (find/replace in a rectangular or multiple-selection region) | ✅ modeless panel; Normal/Extended/Regex; regex-calculate substitutions; region indicators; config round-trip |
+| **Calculate…** (per-row formula with cross-row references) | ✅ **ExprTk** engine (`col`/`reg`/`tab`/`last`); result inserted as an aligned column |
+| **Timestamps…** (counter ⇄ date/time) | ✅ Unix/FILETIME/Excel 1900/1904; generic + pattern date parsers; locale & time-zone via `NSDateFormatter` + vendored Hinnant date/tz (OS tzdb) |
+| **Time formats…** (scalar-unit / partial-rule / segment settings) | ✅ |
 | **Align left / right / numeric** | ✅ |
-| **Align…** (first/last/regex, margin) | ✅ (regex via `std::regex`) |
+| **Align…** (first/last/regex, margin) | ✅ (regex via `NSRegularExpression` / ICU) |
 | **Sort ascending/descending (binary / locale / numeric)** | ✅ |
 | **Sort…** (whole-line/column, binary/locale/numeric/width, entire-column/ignore-blanks/tabbed/regex keys, multi-key `2,1d,3an` specs, locale picker) | ✅ |
 | **Add numbers… / Average numbers…** | ✅ (with the results dialog: thousands/decimals/time, copy-to-clipboard, insert) |
@@ -35,28 +40,33 @@ API (the current Scintilla view is resolved with `NPPM_GETCURRENTSCINTILLA`).
 The number parser/formatter (currency symbols, sign handling, thousands grouping,
 colon-separated time values) is ported verbatim and unit-tested.
 
-## What is deferred (and why)
+## Fidelity notes
 
-Three commands open an informational notice instead of acting, because they depend
-on heavyweight subsystems that are out of scope for this column-editing-core port:
+Every Windows command is ported. A few subsystems are backed by different
+macOS-native machinery, with the minor reductions noted below.
 
-* **Search…** (find/replace within a region) — the Windows build bundles a full
-  **Boost.Regex + Unicode Character Database** engine (code-point classes beyond
-  the BMP, grapheme clusters `\X`, invalid-UTF-8 matching). That is megabytes of
-  vendored sources. Use Notepad++'s own Find/Replace "In selection" with a
-  rectangular selection meanwhile.
-* **Calculate…** (evaluate a per-row formula) — depends on the **ExprTk**
-  expression-evaluation library (plus Boost.Regex). *Add numbers* and *Average
-  numbers*, which do not need ExprTk, are fully available.
-* **Timestamps…** / **Time formats…** — depend on `std::chrono::utc_clock` and the
-  IANA time-zone database (`tzdb`), which is not consistently available in the
-  macOS toolchain used here. (The number parser still recognises colon-separated
-  times for *Align numeric* and *Add/Average numbers*.)
-
-The regex modes of **Align…** and **Sort…** use `std::regex` (ECMAScript) over the
-UTF-8 bytes. Ordinary patterns work; full Unicode property classes / `\X` /
-beyond-BMP escapes are not supported by `std::regex` and would need the
-Boost/UCD engine.
+* **Regex** (Align / Sort / Search / Calculate) uses **`NSRegularExpression`
+  (ICU)** in place of the Windows Boost.Regex + Unicode Character Database. Named
+  groups `(?<x>…)`, look-behind and `\p{…}` Unicode property classes are supported,
+  and matching is code-point-correct (never mid-character on CJK). Not carried
+  over: grapheme-cluster `\X`, matching within invalid UTF-8, and — in replacement
+  templates — Boost `format_all` conditionals `(?N:a:b)`. `$1` / `${name}` / `\1` /
+  `\U…\E` / `` $` `` / `$'` all work.
+* **Timestamps / Time formats** use the vendored **Howard Hinnant date/tz**
+  library (`USE_OS_TZDB` — it reads macOS `/usr/share/zoneinfo` and `leapseconds`),
+  because the toolchain's C++20 `std::chrono` tzdb / `utc_clock` is absent.
+  Localised month / day / AM-PM names and locale-long/short formatting come from
+  `NSDateFormatter` / `NSLocale`. Counters use an explicit 100 ns tick type (macOS
+  `system_clock` is microseconds, not Windows' 100 ns). Not carried over: the live
+  "example output" preview; the custom-counter (epoch/unit) editor UI (the four
+  presets — Unix / FILETIME / Excel 1900 / 1904 — plus a stored custom value work);
+  and Windows' region→city cascading time-zone picker (a single searchable zone
+  combo is used instead).
+* **Search** Replace-All runs synchronously (no cancellable progress dialog for a
+  very large region); the match reveal uses a simpler viewport scroll than the
+  Windows pixel-exact math.
+* **Calculate** uses the vendored **ExprTk** expression-evaluation library, the
+  same engine as the Windows build.
 
 ## Platform notes / host limitations
 
@@ -86,8 +96,9 @@ Settings persist to **`ColumnsPlusPlus.data`** in the plugin config dir
 (`NPPM_GETPLUGINSCONFIGDIR`), in the **same on-disk format** as the Windows build
 (UTF-8 BOM, `Notepad++ Columns++ Configuration 5 1` header, TAB-delimited
 sections, `0`/`1` booleans, lowercase enum keywords, backslash-delimited history
-capped at 16 entries). The Search / Timestamps / Update sections written by the
-Windows build are preserved on round-trip.
+capped at 16 entries). The LastSettings, Sort, Align, Calculate, Search, Timestamps,
+Profile and Extensions sections are read and written; the Windows-only Update
+(auto-updater) section is read but ignored.
 
 ## Build
 
