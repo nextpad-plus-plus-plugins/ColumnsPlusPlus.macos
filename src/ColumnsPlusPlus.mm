@@ -42,8 +42,9 @@ enum {
     M_ALIGN_L, M_ALIGN_R, M_ALIGN_N, M_ALIGN_C, M_SEP3,
     M_SORT_AB, M_SORT_DB, M_SORT_AL, M_SORT_DL, M_SORT_AN, M_SORT_DN, M_SORT_C, M_SEP4,
     M_TABS2SP, M_SV2TABS, M_TABS2SV, M_SEP5,
-    M_DECSEP, M_TIMEFMT, M_OPTIONS, M_ABOUT, M_SEP6,
-    M_SEL_UP, M_SEL_LEFT, M_SEL_RIGHT, M_SEL_DOWN, M_SEL_ENCLOSE, M_SEL_EXTEND,
+    M_DECSEP, M_TIMEFMT, M_OPTIONS, M_SEP6,
+    M_SEL_UP, M_SEL_LEFT, M_SEL_RIGHT, M_SEL_DOWN, M_SEL_ENCLOSE, M_SEL_EXTEND, M_SEP7,
+    M_ABOUT,
     M_COUNT
 };
 
@@ -118,7 +119,6 @@ static void buildMenu() {
     setItem(M_DECSEP,    "Decimal separator is comma", fnDecSep);
     setItem(M_TIMEFMT,   "Time formats...", fnTimeFmt);
     setItem(M_OPTIONS,   "Options...", fnOptions);
-    setItem(M_ABOUT,     "Help/About...", fnAbout);
     setItem(M_SEP6,      "", nullptr);
     setItem(M_SEL_UP,      "Select Up", fnSelUp);
     setItem(M_SEL_LEFT,    "Select Left", fnSelLeft);
@@ -126,6 +126,8 @@ static void buildMenu() {
     setItem(M_SEL_DOWN,    "Select Down", fnSelDown);
     setItem(M_SEL_ENCLOSE, "Enclose Selection", fnSelEnclose);
     setItem(M_SEL_EXTEND,  "Extend Selection", fnSelExtend);
+    setItem(M_SEP7,      "", nullptr);
+    setItem(M_ABOUT,     "Help/About...", fnAbout);
 }
 
 // ---------------------------------------------------------------------------

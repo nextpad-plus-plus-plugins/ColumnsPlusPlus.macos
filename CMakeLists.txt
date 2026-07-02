@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ColumnsPlusPlus VERSION 1.3.2 LANGUAGES CXX OBJCXX)
+project(ColumnsPlusPlus VERSION 1.0.0 LANGUAGES CXX OBJCXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_OBJCXX_STANDARD 20)
@@ -22,13 +22,24 @@ add_library(ColumnsPlusPlus SHARED
     src/Rectangular.mm
     src/NumericFormat.mm
     src/Commands.mm
+    src/Calculate.mm
+    src/Search.mm
+    src/Timestamps.mm
+    src/date/tz.cpp
     src/Configuration.mm
     src/Dialogs.mm)
 
-target_include_directories(ColumnsPlusPlus PRIVATE ${NPP_PLUGIN_INCLUDE} ${SCINTILLA_INCLUDE})
-target_link_libraries(ColumnsPlusPlus PRIVATE "-framework Cocoa")
+# ${CMAKE_SOURCE_DIR}/src so the vendored Hinnant date/tz resolves `date/tz.h`.
+target_include_directories(ColumnsPlusPlus PRIVATE ${NPP_PLUGIN_INCLUDE} ${SCINTILLA_INCLUDE} ${CMAKE_SOURCE_DIR}/src)
+# Timestamps uses the vendored date/tz library against macOS /usr/share/zoneinfo.
+target_compile_definitions(ColumnsPlusPlus PRIVATE USE_OS_TZDB=1 HAS_REMOTE_API=0 AUTO_DOWNLOAD=0)
+target_link_libraries(ColumnsPlusPlus PRIVATE "-framework Cocoa" "-framework CoreFoundation")
 target_compile_options(ColumnsPlusPlus PRIVATE
     -Wall -Wno-unused-parameter -Wno-reorder-ctor -Wno-missing-braces -fvisibility=hidden
+    # Vendored ExprTk (Calculate + Search regex-calc) uses `X::template f()` where f
+    # is not a template — older clang accepted it, newer clang rejects it. The usage
+    # is harmless; suppress so the faithful vendored header compiles unmodified.
+    -Wno-missing-template-arg-list-after-template-kw
     $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 
 # Dylib MUST be named ColumnsPlusPlus.dylib (== the .macos folder base name), or

@@ -9,11 +9,9 @@
 // is unused.) Booleans are bare 0/1; enums are lowercase keywords; history lists
 // are backslash-delimited with \r \n \\ escaped, capped at the last 16 entries.
 //
-// Only the sections/keys consumed by the ported feature set are read/written here
-// (LastSettings, Sort, Align, Calculate, Profile <name>, Extensions). The Search,
-// Timestamps and Update sections (deferred subsystems) are preserved verbatim on
-// load and re-emitted on save so a round-trip with the Windows build does not lose
-// them.
+// The sections/keys consumed by the feature set are read/written here (LastSettings,
+// Sort, Align, Calculate, Search, Timestamps, Profile <name>, Extensions). The Update
+// section (Windows auto-updater — not applicable on macOS) is read but ignored.
 
 #include "CppData.h"
 #import <Foundation/Foundation.h>
@@ -193,6 +191,69 @@ void ColumnsPlusPlusData::loadConfiguration() {
             else if (key == "decimalsfixed") calc.decimalsFixed = bval;
             else if (key == "timesegments") calc.timeSegments = ival;
             else if (key == "autodecimals") calc.autoDecimals = bval;
+            else if (key == "matchcase") calc.matchCase = bval;
+            else if (key == "skipunmatched") calc.skipUnmatched = bval;
+            else if (key == "formatastime") calc.formatAsTime = bval;
+            else if (key == "tabbed") calc.tabbed = bval;
+            else if (key == "aligned") calc.aligned = bval;
+            else if (key == "left") calc.left = bval;
+            else if (key == "formula") applyHistory(calc.formulaHistory, val);
+            else if (key == "regex") applyHistory(calc.regexHistory, val);
+        }
+        else if (section == "search") {
+            if      (key == "mode") searchData.mode = lower(val) == "regex" ? SearchData::Regex
+                                                    : lower(val) == "extended" ? SearchData::Extended : SearchData::Normal;
+            else if (key == "backward")              searchData.backward = bval;
+            else if (key == "wholeword")             searchData.wholeWord = bval;
+            else if (key == "matchcase")             searchData.matchCase = bval;
+            else if (key == "autoclear")             searchData.autoClear = bval;
+            else if (key == "autoclearselection")    searchData.autoClearSelection = bval;
+            else if (key == "autosetselection")      searchData.autoSetSelection = bval;
+            else if (key == "enablecustomindicator") searchData.enableCustomIndicator = bval;
+            else if (key == "forceuserindicator")    searchData.forceUserIndicator = bval;
+            else if (key == "indicator")             searchData.indicator = ival;
+            else if (key == "customalpha")           searchData.customAlpha = ival;
+            else if (key == "customcolor")           searchData.customColor = ival;
+            else if (key == "customindicator")       searchData.customIndicator = ival;
+            else if (key == "userindicator")         searchData.userIndicator = ival;
+            else if (key == "replacestaysput")       replaceStaysPut = bval;
+            else if (key == "find")    applyHistory(searchData.findHistory, val);
+            else if (key == "replace") applyHistory(searchData.replaceHistory, val);
+        }
+        else if (section == "timestamps") {
+            auto ctype = [](const std::string& x) { std::string l = lower(x);
+                return l == "file" ? TimestampSettings::CounterType::File : l == "ex00" ? TimestampSettings::CounterType::Ex00
+                     : l == "ex04" ? TimestampSettings::CounterType::Ex04 : l == "custom" ? TimestampSettings::CounterType::custom
+                                                                                          : TimestampSettings::CounterType::Unix; };
+            if      (key == "fromcountertype")  timestamps.fromCounter.type = ctype(val);
+            else if (key == "tocountertype")    timestamps.toCounter.type = ctype(val);
+            else if (key == "fromcustomepoch")  timestamps.fromCounter.custom.epoch = atoll(val.c_str());
+            else if (key == "fromcustomunit")   timestamps.fromCounter.custom.unit = atoll(val.c_str());
+            else if (key == "fromcustomleap")   timestamps.fromCounter.custom.leap = bval;
+            else if (key == "tocustomepoch")    timestamps.toCounter.custom.epoch = atoll(val.c_str());
+            else if (key == "tocustomunit")     timestamps.toCounter.custom.unit = atoll(val.c_str());
+            else if (key == "tocustomleap")     timestamps.toCounter.custom.leap = bval;
+            else if (key == "localename")       timestamps.localeName = val;
+            else if (key == "fromzone")         timestamps.fromZone = val;
+            else if (key == "tozone")           timestamps.toZone = val;
+            else if (key == "twodigityearlimit") timestamps.twoDigitYearLimit = ival;
+            else if (key == "datepriority")     timestamps.datePriority = lower(val) == "mdy" ? TimestampSettings::DatePriority::mdy
+                                                                        : lower(val) == "dmy" ? TimestampSettings::DatePriority::dmy
+                                                                        : lower(val) == "custom" ? TimestampSettings::DatePriority::custom
+                                                                                                 : TimestampSettings::DatePriority::ymd;
+            else if (key == "dateformat")       timestamps.dateFormat = lower(val) == "localelong" ? TimestampSettings::DateFormat::localeLong
+                                                                      : lower(val) == "localeshort" ? TimestampSettings::DateFormat::localeShort
+                                                                      : lower(val) == "custom" ? TimestampSettings::DateFormat::custom
+                                                                                               : TimestampSettings::DateFormat::iso8601;
+            else if (key == "enablefromcounter")  timestamps.enableFromCounter = bval;
+            else if (key == "enablefromdatetime") timestamps.enableFromDatetime = bval;
+            else if (key == "enabletzandlocale")  timestamps.enableTzAndLocale = bval;
+            else if (key == "overwrite")          timestamps.overwrite = bval;
+            else if (key == "dateparse")          applyHistory(timestamps.dateParse, val);
+            else if (key == "datepicture")        applyHistory(timestamps.datePicture, val);
+            else if (key == "timescalarunit")     timeScalarUnit = ival;
+            else if (key == "timepartialrule")    timePartialRule = ival;
+            else if (key == "timeformatenable")   timeFormatEnable = ival;
         }
         else if (section == "sort") {
             if      (key == "columnselectiononly") sort.sortColumnSelectionOnly = bval;
@@ -305,6 +366,65 @@ void ColumnsPlusPlusData::saveConfiguration() {
     out << "decimalsFixed\t" << b(calc.decimalsFixed) << '\n';
     out << "timeSegments\t" << calc.timeSegments << '\n';
     out << "autoDecimals\t" << b(calc.autoDecimals) << '\n';
+    out << "matchCase\t" << b(calc.matchCase) << '\n';
+    out << "skipUnmatched\t" << b(calc.skipUnmatched) << '\n';
+    out << "formatAsTime\t" << b(calc.formatAsTime) << '\n';
+    out << "tabbed\t" << b(calc.tabbed) << '\n';
+    out << "aligned\t" << b(calc.aligned) << '\n';
+    out << "left\t" << b(calc.left) << '\n';
+    writeHistory("formula", calc.formulaHistory);
+    writeHistory("regex", calc.regexHistory);
+
+    out << "\nSearch\n\n";
+    out << "mode\t" << (searchData.mode == SearchData::Regex ? "regex" : searchData.mode == SearchData::Extended ? "extended" : "normal") << '\n';
+    out << "backward\t" << b(searchData.backward) << '\n';
+    out << "wholeWord\t" << b(searchData.wholeWord) << '\n';
+    out << "matchCase\t" << b(searchData.matchCase) << '\n';
+    out << "autoClear\t" << b(searchData.autoClear) << '\n';
+    out << "autoClearSelection\t" << b(searchData.autoClearSelection) << '\n';
+    out << "autoSetSelection\t" << b(searchData.autoSetSelection) << '\n';
+    out << "enableCustomIndicator\t" << b(searchData.enableCustomIndicator) << '\n';
+    out << "forceUserIndicator\t" << b(searchData.forceUserIndicator) << '\n';
+    out << "indicator\t" << searchData.indicator << '\n';
+    out << "customAlpha\t" << searchData.customAlpha << '\n';
+    out << "customColor\t" << searchData.customColor << '\n';
+    out << "customIndicator\t" << searchData.customIndicator << '\n';
+    out << "userIndicator\t" << searchData.userIndicator << '\n';
+    out << "replaceStaysPut\t" << b(replaceStaysPut) << '\n';
+    writeHistory("find", searchData.findHistory);
+    writeHistory("replace", searchData.replaceHistory);
+
+    out << "\nTimestamps\n\n";
+    auto ctypeStr = [](TimestampSettings::CounterType t) {
+        return t == TimestampSettings::CounterType::File ? "file" : t == TimestampSettings::CounterType::Ex00 ? "ex00"
+             : t == TimestampSettings::CounterType::Ex04 ? "ex04" : t == TimestampSettings::CounterType::custom ? "custom" : "unix"; };
+    out << "fromCounterType\t" << ctypeStr(timestamps.fromCounter.type) << '\n';
+    out << "toCounterType\t"   << ctypeStr(timestamps.toCounter.type) << '\n';
+    out << "fromCustomEpoch\t" << timestamps.fromCounter.custom.epoch << '\n';
+    out << "fromCustomUnit\t"  << timestamps.fromCounter.custom.unit  << '\n';
+    out << "fromCustomLeap\t"  << b(timestamps.fromCounter.custom.leap) << '\n';
+    out << "toCustomEpoch\t"   << timestamps.toCounter.custom.epoch << '\n';
+    out << "toCustomUnit\t"    << timestamps.toCounter.custom.unit  << '\n';
+    out << "toCustomLeap\t"    << b(timestamps.toCounter.custom.leap) << '\n';
+    if (!timestamps.localeName.empty()) out << "localeName\t" << timestamps.localeName << '\n';
+    if (!timestamps.fromZone.empty())   out << "fromZone\t"   << timestamps.fromZone << '\n';
+    if (!timestamps.toZone.empty())     out << "toZone\t"     << timestamps.toZone << '\n';
+    out << "twoDigitYearLimit\t" << timestamps.twoDigitYearLimit << '\n';
+    out << "datePriority\t" << (timestamps.datePriority == TimestampSettings::DatePriority::mdy ? "mdy"
+                              : timestamps.datePriority == TimestampSettings::DatePriority::dmy ? "dmy"
+                              : timestamps.datePriority == TimestampSettings::DatePriority::custom ? "custom" : "ymd") << '\n';
+    out << "dateFormat\t" << (timestamps.dateFormat == TimestampSettings::DateFormat::localeLong ? "localelong"
+                            : timestamps.dateFormat == TimestampSettings::DateFormat::localeShort ? "localeshort"
+                            : timestamps.dateFormat == TimestampSettings::DateFormat::custom ? "custom" : "iso8601") << '\n';
+    out << "enableFromCounter\t"  << b(timestamps.enableFromCounter)  << '\n';
+    out << "enableFromDatetime\t" << b(timestamps.enableFromDatetime) << '\n';
+    out << "enableTzAndLocale\t"  << b(timestamps.enableTzAndLocale)  << '\n';
+    out << "overwrite\t"          << b(timestamps.overwrite) << '\n';
+    out << "timeScalarUnit\t"     << timeScalarUnit  << '\n';
+    out << "timePartialRule\t"    << timePartialRule << '\n';
+    out << "timeFormatEnable\t"   << timeFormatEnable << '\n';
+    writeHistory("dateParse",   timestamps.dateParse);
+    writeHistory("datePicture", timestamps.datePicture);
 
     out << "\nSort\n\n";
     out << "columnSelectionOnly\t" << b(sort.sortColumnSelectionOnly) << '\n';

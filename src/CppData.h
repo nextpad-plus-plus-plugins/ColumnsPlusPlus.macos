@@ -29,6 +29,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <memory>
+#include <functional>
 
 // ---------------------------------------------------------------------------
 // Scintilla position/line aliases (match the Windows source's Scintilla:: types).
@@ -116,9 +118,8 @@ public:
 };
 
 // ---------------------------------------------------------------------------
-// Per-feature persisted settings (ported from ColumnsPlusPlus.h). Only the fields
-// used by the ported commands are kept; Search/Calculate/Timestamps-only fields
-// that drive deferred subsystems are omitted.
+// Per-feature persisted settings (ported from ColumnsPlusPlus.h). All subsystems
+// are ported, so the Search / Calculate / Timestamps settings are included below.
 // ---------------------------------------------------------------------------
 class CsvSettings {
 public:
@@ -165,6 +166,8 @@ public:
 
 class CalculateSettings {
 public:
+    std::vector<std::string> formulaHistory;   // Calculate: formula MRU (newest last)
+    std::vector<std::string> regexHistory;     // Calculate: regex MRU (newest last)
     enum { None, Comma, Apostrophe, Blank } thousands = None;
     int  decimalPlaces = 2;
     int  timeSegments  = 0;
@@ -172,6 +175,88 @@ public:
     bool autoDecimals  = true;
     bool insert        = true;
     bool addLine       = false;
+    bool matchCase     = false;   // Calculate: regex match case
+    bool skipUnmatched = false;   // Calculate: skip lines the regex does not match
+    bool formatAsTime  = false;   // Calculate: format results as time
+    bool tabbed        = true;    // Calculate: separate the new column with a tab
+    bool aligned       = true;    // Calculate: pad the new column to keep numbers aligned
+    bool left          = false;   // Calculate: insert the new column at the left
+};
+
+class RegexCalc;   // Search regex-calculate substitution engine (defined in Search.mm)
+
+class SearchSettings {
+public:
+    enum { Normal = 0, Extended = 1, Regex = 2 } mode = Normal;
+    bool backward              = false;
+    bool wholeWord             = false;
+    bool matchCase             = false;
+    bool autoClear             = true;
+    bool autoClearSelection    = false;
+    bool autoSetSelection      = true;
+    bool enableCustomIndicator = true;      // assign a custom indicator for column searches
+    bool forceUserIndicator    = false;
+    int  indicator             = 18;        // indicator used for searches (9..20 = custom)
+    int  customAlpha           = 48;
+    int  customColor           = 0x007898;
+    int  customIndicator       = 18;
+    int  userIndicator         = 18;
+};
+
+class SearchData : public SearchSettings {
+public:
+    void*    dialog   = nullptr;   // modeless find/replace panel controller (ObjC), null when closed
+    intptr_t findStep = -1;        // start of last stepwise regex Find, or -1 if invalid for Replace
+    intptr_t nullAt   = -1;        // avoid re-matching the same zero-length string
+    bool     wrap     = false;     // next stepwise Find/Replace starts at document start (or end)
+    std::vector<std::string> findHistory;
+    std::vector<std::string> replaceHistory;
+    std::unique_ptr<RegexCalc> regexCalc;
+    std::function<void(const std::string&)> setMessage;      // dialog message sink (set by the panel)
+    std::function<void()>                   syncFindButton;  // dialog Find-button label sync
+    SearchData();
+    ~SearchData();
+};
+
+// Timestamp ⇄ datetime conversion settings (Timestamps.mm). Counters are int64
+// tick counts (100 ns unit internally); epochs/units per counter type below.
+class TimestampSettings {
+public:
+    enum class CounterType  { custom, Unix, File, Ex00, Ex04 };
+    enum class DatePriority { custom, ymd, mdy, dmy };
+    enum class DateFormat   { custom, iso8601, localeLong, localeShort };
+
+    struct CounterSpec { int64_t epoch = 0; int64_t unit = 10000000; bool leap = false; };
+
+    struct Counter {
+        CounterSpec custom;
+        CounterType type = CounterType::Unix;
+        CounterSpec spec() const {
+            switch (type) {
+            case CounterType::Unix: return { 0                  ,     10000000, false };  // 1970-01-01, 1 second
+            case CounterType::File: return { -116444736000000000,            1, true  };  // 1601-01-01, 100 ns
+            case CounterType::Ex00: return { -22091616000000000 , 864000000000, false };  // 1899-12-30, 1 day
+            case CounterType::Ex04: return { -20828448000000000 , 864000000000, false };  // 1904-01-01, 1 day
+            default: break;
+            }
+            return custom;
+        }
+    };
+
+    Counter      fromCounter;
+    Counter      toCounter;
+    std::string  localeName;
+    std::string  fromZone;
+    std::string  toZone;
+    std::vector<std::string> dateParse;
+    std::vector<std::string> datePicture;
+    int          twoDigitYearLimit  = 2049;
+    DatePriority datePriority       = DatePriority::ymd;
+    DateFormat   dateFormat         = DateFormat::iso8601;
+    bool         enableFromCounter  = true;
+    bool         enableFromDatetime = true;
+    bool         enableTzAndLocale  = false;
+    bool         overwrite          = false;
 };
 
 class RectangularSelection;
@@ -203,6 +288,8 @@ public:
     SortSettings      sort;
     AlignSettings     align;
     CalculateSettings calc;
+    SearchData        searchData;
+    TimestampSettings timestamps;
 
     int  disableOverSize  = 1000;    // KB; if <=0, inactive (and -value remembers last setting)
     int  disableOverLines = 5000;    // lines; same convention
@@ -293,12 +380,41 @@ public:
     void SetRectangularSelectionCaretVirtualSpace(SciPosition v)  { send(SCI_SETRECTANGULARSELECTIONCARETVIRTUALSPACE, 0, (intptr_t)v); }
 
     void SetTargetRange(SciPosition a, SciPosition b) { send(SCI_SETTARGETRANGE, (uintptr_t)a, (intptr_t)b); }
+    void SetTargetStartVirtualSpace(SciPosition v)    { send(SCI_SETTARGETSTARTVIRTUALSPACE, (uintptr_t)v); }
+    void SetTargetEndVirtualSpace(SciPosition v)      { send(SCI_SETTARGETENDVIRTUALSPACE, (uintptr_t)v); }
     void TargetWholeDocument()                        { send(SCI_TARGETWHOLEDOCUMENT); }
     void SetSearchFlags(int f)                        { send(SCI_SETSEARCHFLAGS, (uintptr_t)f); }
     SciPosition SearchInTarget(const std::string& s)  { return send(SCI_SEARCHINTARGET, (uintptr_t)s.length(), (intptr_t)s.data()); }
-    void ReplaceTarget(const std::string& s)          { send(SCI_REPLACETARGET, (uintptr_t)s.length(), (intptr_t)s.data()); }
+    SciPosition ReplaceTarget(const std::string& s)   { return send(SCI_REPLACETARGET, (uintptr_t)s.length(), (intptr_t)s.data()); }
     void InsertText(SciPosition p, const char* s)     { send(SCI_INSERTTEXT, (uintptr_t)p, (intptr_t)s); }
     void CopyText(const std::string& s)               { send(SCI_COPYTEXT, (uintptr_t)s.length(), (intptr_t)s.data()); }
+
+    // -- indicators / target-end / viewport / call-tip / selection (Search) ---
+    void        SetIndicatorCurrent(int i)                          { send(SCI_SETINDICATORCURRENT, (uintptr_t)i); }
+    void        SetIndicatorValue(int v)                            { send(SCI_SETINDICATORVALUE, (uintptr_t)v); }
+    void        IndicatorFillRange(SciPosition p, SciPosition len)  { send(SCI_INDICATORFILLRANGE, (uintptr_t)p, (intptr_t)len); }
+    void        IndicatorClearRange(SciPosition p, SciPosition len) { send(SCI_INDICATORCLEARRANGE, (uintptr_t)p, (intptr_t)len); }
+    int         IndicatorValueAt(int i, SciPosition p)  const { return (int)send(SCI_INDICATORVALUEAT, (uintptr_t)i, (intptr_t)p); }
+    SciPosition IndicatorStart(int i, SciPosition p)    const { return send(SCI_INDICATORSTART, (uintptr_t)i, (intptr_t)p); }
+    SciPosition IndicatorEnd(int i, SciPosition p)      const { return send(SCI_INDICATOREND, (uintptr_t)i, (intptr_t)p); }
+    void        IndicSetStyle(int i, int s)                { send(SCI_INDICSETSTYLE, (uintptr_t)i, (intptr_t)s); }
+    void        IndicSetFore(int i, int c)                 { send(SCI_INDICSETFORE, (uintptr_t)i, (intptr_t)c); }
+    void        IndicSetAlpha(int i, int a)                { send(SCI_INDICSETALPHA, (uintptr_t)i, (intptr_t)a); }
+    void        IndicSetUnder(int i, bool u)               { send(SCI_INDICSETUNDER, (uintptr_t)i, u ? 1 : 0); }
+    SciPosition TargetEnd()                             const { return send(SCI_GETTARGETEND); }
+    void        CallTipCancel()                            { send(SCI_CALLTIPCANCEL); }
+    void        CallTipShow(SciPosition p, const char* s)  { send(SCI_CALLTIPSHOW, (uintptr_t)p, (intptr_t)s); }
+    void        SetVisiblePolicy(int policy, int slop)     { send(SCI_SETVISIBLEPOLICY, (uintptr_t)policy, (intptr_t)slop); }
+    void        EnsureVisibleEnforcePolicy(SciLine l)      { send(SCI_ENSUREVISIBLEENFORCEPOLICY, (uintptr_t)l); }
+    int         XOffset()                               const { return (int)send(SCI_GETXOFFSET); }
+    void        SetXOffset(int x)                          { send(SCI_SETXOFFSET, (uintptr_t)x); }
+    void        ScrollRange(SciPosition a, SciPosition b)  { send(SCI_SCROLLRANGE, (uintptr_t)a, (intptr_t)b); }
+    void        SetMainSelection(int i)                    { send(SCI_SETMAINSELECTION, (uintptr_t)i); }
+    void        AddSelection(SciPosition caret, SciPosition anchor) { send(SCI_ADDSELECTION, (uintptr_t)caret, (intptr_t)anchor); }
+    void        SetEmptySelection(SciPosition p)           { send(SCI_SETEMPTYSELECTION, (uintptr_t)p); }
+    SciPosition SelectionStart()                        const { return send(SCI_GETSELECTIONSTART); }
+    SciPosition SelectionEnd()                          const { return send(SCI_GETSELECTIONEND); }
+    int         MarginRight()                           const { return (int)send(SCI_GETMARGINRIGHT); }
 
     // StringOfRange — SCI_GETTEXTRANGEFULL byte range [a,b).
     std::string StringOfRange(SciPosition a, SciPosition b) const;
@@ -401,9 +517,19 @@ public:
     void showElasticProfile();
     void showAboutDialog();
 
-    // Deferred (advanced) commands: explain once via NSAlert (Dialogs.mm).
+    // Search in region (Search.mm) — modeless find/replace over a rectangular or
+    // multiple-selection region, with regex + regex-calculate substitutions.
+    enum SearchRegionStatus { SearchRegionNotReady, SearchRegionReady, SearchRegionImpliedAll };
+    SearchRegionStatus getSearchRegionStatus();
     void showSearchDialog();
-    void calculate();
+    void searchCount(bool select, bool partial, bool before);
+    void searchFind(bool postReplace = false);
+    void searchReplace();
+    void searchReplaceAll(bool partial, bool before);
+
+    void calculate();               // Calculate (Calculate.mm)
+
+    // Deferred (advanced) commands: explain once via NSAlert (Dialogs.mm).
     void convertTimestamps();
     void showTimeFormatsDialog();
 };

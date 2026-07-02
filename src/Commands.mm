@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cctype>
 #include <limits>
+#include <regex>   // sort-column spec parser only (ASCII "1a 2d…"); content regex is Regex.h
 
 // Dialog hooks implemented in Dialogs.mm. Each returns true if the user cancelled.
 bool runAlignDialog(ColumnsPlusPlusData& data);
