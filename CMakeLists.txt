@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ColumnsPlusPlus VERSION 1.0.0 LANGUAGES CXX OBJCXX)
+project(ColumnsPlusPlus VERSION 1.0.1 LANGUAGES CXX OBJCXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_OBJCXX_STANDARD 20)

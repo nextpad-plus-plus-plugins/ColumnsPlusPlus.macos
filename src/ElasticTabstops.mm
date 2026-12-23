@@ -346,6 +346,18 @@ void ColumnsPlusPlusData::scnModified(const SCNotification* scnp) {
     if (!ddp) return;
     DocumentData& ctd = *ddp;
     if (!ctd.settings.elasticEnabled || ctd.elasticAnalysisRequired) return;
+    if ((mt & SC_MOD_CHANGESTYLE) && !(mt & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)) && ctd.assumeMonospace) {
+        // Styling cannot change glyph widths in the monospace layout path
+        // (widths are measured by character count), so a lexer restyle must
+        // not trigger a full re-analysis. Host 1.1.5+ honours
+        // NPPM_ADDSCNMODIFIEDFLAGS, and the flag mask is global across
+        // plugins, so CHANGESTYLE arrives for every keystroke's restyle once
+        // elastic tabstops (or any plugin) requests it - on upstream Windows
+        // this per-keystroke full re-analysis is the known 8.7.6
+        // responsiveness complaint. Proportional layouts keep the upstream
+        // behaviour: a style change can genuinely change widths there.
+        return;
+    }
     if (mt & SC_MOD_INSERTTEXT) {
         ctd.deleteWithoutLayoutChange = false;
         if (scnp->linesAdded == 0) {
